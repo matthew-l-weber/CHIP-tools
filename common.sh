@@ -123,7 +123,8 @@ flash_images() {
   local tmpdir=`mktemp -d -t chip-uboot-script-XXXXXX`
   local ubootcmds=$tmpdir/uboot.cmds
   local ubootscr=$IMAGESDIR/uboot.scr
-  local ubootsize=`filesize $IMAGESDIR/uboot-$nand_erasesize.bin | xargs printf "0x%08x"`
+  local ubootsize=`filesize $IMAGESDIR/u-boot.bin | xargs printf "0x%08x"`
+#  local ubootsize=`filesize $IMAGESDIR/uboot-$nand_erasesize.bin | xargs printf "0x%08x"`
   local pagespereb=`echo $((nand_erasesize/nand_writesize)) | xargs printf "%x"`
   local sparseubi=$tmpdir/ubi.sparse
 
@@ -153,24 +154,6 @@ flash_images() {
   echo "setenv splashpos m,m" >> $ubootcmds
 
   echo "echo Configuring Video Mode" >> $ubootcmds
-  if [ "$FLAVOR" = "pocketchip" ]; then
-  
-    echo "setenv clear_fastboot 'i2c mw 0x34 0x4 0x00 4;'" >> $ubootcmds
-    echo "setenv write_fastboot 'i2c mw 0x34 0x4 66 1; i2c mw 0x34 0x5 62 1; i2c mw 0x34 0x6 30 1; i2c mw 0x34 0x7 00 1'" >> $ubootcmds
-    echo "setenv test_fastboot 'i2c read 0x34 0x4 4 0x80200000; if itest.s *0x80200000 -eq fb0; then echo (Fastboot); i2c mw 0x34 0x4 0x00 4; fastboot 0; fi'" >> $ubootcmds
-
-    echo "setenv bootargs root=ubi0:rootfs rootfstype=ubifs rw ubi.mtd=4 quiet lpj=501248 loglevel=3 splash plymouth.ignore-serial-consoles" >> $ubootcmds
-    echo "setenv bootpaths 'initrd noinitrd'" >> $ubootcmds
-    echo "setenv bootcmd '${NO_LIMIT}run test_fastboot; if test -n \${fel_booted} && test -n \${scriptaddr}; then echo (FEL boot); source \${scriptaddr}; fi; for path in \${bootpaths}; do run boot_\$path; done'" >> $ubootcmds
-    echo "setenv boot_initrd 'mtdparts; ubi part UBI; ubifsmount ubi0:rootfs; ubifsload \$fdt_addr_r /boot/$DTB_NAME; ubifsload 0x44000000 /boot/initrd.uimage; ubifsload \$kernel_addr_r /boot/zImage; bootz \$kernel_addr_r 0x44000000 \$fdt_addr_r'" >> $ubootcmds
-    echo "setenv boot_noinitrd 'mtdparts; ubi part UBI; ubifsmount ubi0:rootfs; ubifsload \$fdt_addr_r /boot/$DTB_NAME; ubifsload \$kernel_addr_r /boot/zImage; bootz \$kernel_addr_r - \$fdt_addr_r'" >> $ubootcmds
-    echo "setenv video-mode" >> $ubootcmds
-    echo "setenv dip_addr_r 0x43400000" >> $ubootcmds
-    echo "setenv dip_overlay_dir /lib/firmware/nextthingco/chip/early" >> $ubootcmds
-    echo "setenv dip_overlay_cmd 'if test -n \"\${dip_overlay_name}\"; then ubifsload \$dip_addr_r \$dip_overlay_dir/\$dip_overlay_name; fi'" >> $ubootcmds
-    echo "setenv fel_booted 0" >> $ubootcmds
-    echo "setenv bootdelay 1" >> $ubootcmds
-  else
 
     echo "setenv bootpaths 'initrd noinitrd'" >> $ubootcmds
     echo "setenv bootcmd '${NO_LIMIT}run test_fastboot; if test -n \${fel_booted} && test -n \${scriptaddr}; then echo (FEL boot); source \${scriptaddr}; fi; for path in \${bootpaths}; do run boot_\$path; done'" >> $ubootcmds
@@ -181,7 +164,6 @@ flash_images() {
     echo "setenv dip_overlay_cmd 'if test -n \"\${dip_overlay_name}\"; then ubifsload \$dip_addr_r \$dip_overlay_dir/\$dip_overlay_name; fi'" >> $ubootcmds
 
     echo "setenv video-mode sunxi:640x480-24@60,monitor=composite-ntsc,overscan_x=40,overscan_y=20" >> $ubootcmds
-  fi
 
   echo "saveenv" >> $ubootcmds
 
@@ -205,13 +187,16 @@ flash_images() {
   # wait for DRAM initialization to complete
   sleep 1
 
-  $FEL write $UBOOTMEMADDR $IMAGESDIR/uboot-$nand_erasesize.bin || RC=1
-  $FEL write $SPLMEMADDR $IMAGESDIR/spl-$nand_erasesize-$nand_writesize-$nand_oobsize.bin || RC=1
+#  $FEL write $UBOOTMEMADDR $IMAGESDIR/uboot-$nand_erasesize.bin || RC=1
+#  $FEL write $SPLMEMADDR $IMAGESDIR/spl-$nand_erasesize-$nand_writesize-$nand_oobsize.bin || RC=1
+  $FEL write $UBOOTMEMADDR $IMAGESDIR/u-boot.bin || RC=1
+  $FEL write $SPLMEMADDR $IMAGESDIR/sunxi-spl.bin || RC=1
   $FEL write $UBOOTSCRMEMADDR $ubootscr || RC=1
   $FEL exe $UBOOTMEMADDR || RC=1
 
   if wait_for_fastboot; then
-    ${FASTBOOT} -i 0x1f3a -u flash UBI $IMAGESDIR/chip-$nand_erasesize-$nand_writesize-$nand_oobsize.ubi.sparse || RC=1
+    ${FASTBOOT} -i 0x1f3a -u flash UBI $IMAGESDIR/rootfs.ubi || RC=1
+#    ${FASTBOOT} -i 0x1f3a -u flash UBI $IMAGESDIR/chip-$nand_erasesize-$nand_writesize-$nand_oobsize.ubi.sparse || RC=1
     ${FASTBOOT} -i 0x1f3a continue > /dev/null
   else
     echo "failed to flash the UBI image"
